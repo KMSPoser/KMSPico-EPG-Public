@@ -12,6 +12,9 @@ from functools import lru_cache
 ROOT = Path(__file__).resolve().parent
 SLOTS = json.loads((ROOT/'slots.json').read_text())
 ET_ZONE = ZoneInfo('America/New_York')
+LOOKBACK = 3 * 3600
+HORIZON = 48 * 3600
+MAX_SCHEDULE_AGE = 24 * 3600
 
 def utc(s):
     return int(dt.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp())
@@ -20,18 +23,20 @@ def schedule(now):
     games = defaultdict(set)
     for league in ('NFL','NBA','MLB','WNBA','MLS'):
         for f in ROOT.glob(league+'20??????.json'):
-            if abs(f.stat().st_mtime-now)>86400:
+            if abs(f.stat().st_mtime-now)>MAX_SCHEDULE_AGE:
                 continue
             for g in json.loads(f.read_bytes()).get('events',[]):
                 state=g['status']['type']['name']
                 if state not in ('STATUS_SCHEDULED','STATUS_IN_PROGRESS','STATUS_HALFTIME','STATUS_END_PERIOD','STATUS_FINAL','STATUS_FINAL_OVERTIME'):
                     continue
                 games[league].add((utc(g['date']),g['name'],'FINAL' in state))
-    for d in json.loads((ROOT/'nhl.json').read_bytes())['gameWeek']:
-        for g in d['games']:
-            if g.get('gameScheduleState')=='OK' and g.get('gameState') in ('FUT','PRE','LIVE','CRIT','FINAL','OFF'):
-                teams=' at '.join(g[k+'Team']['commonName']['default'] for k in ['away','home'])
-                games['NHL'].add((utc(g['startTimeUTC']),teams,g['gameState'] in ('FINAL','OFF')))
+    nhl = ROOT/'nhl.json'
+    if nhl.is_file() and abs(nhl.stat().st_mtime-now) <= MAX_SCHEDULE_AGE:
+        for d in json.loads(nhl.read_bytes())['gameWeek']:
+            for g in d['games']:
+                if g.get('gameScheduleState')=='OK' and g.get('gameState') in ('FUT','PRE','LIVE','CRIT','FINAL','OFF'):
+                    teams=' at '.join(g[k+'Team']['commonName']['default'] for k in ['away','home'])
+                    games['NHL'].add((utc(g['startTimeUTC']),teams,g['gameState'] in ('FINAL','OFF')))
     return games
 
 def assignments(path,parse):
@@ -51,15 +56,18 @@ def assignments(path,parse):
             root.clear()
     return found
 
-def match(title,start,games):
+def match(title,start,games,league=None):
     hits=set()
     for a,name,final in games:
         sides=name.split(' at ')
         if len(sides)!=2 or abs(start-a)>26*3600:continue
-        if all(re.search(r'\b'+re.escape(s.split()[-1])+r'\b',title,re.I) for s in sides):
+        # A shared last word (e.g. two clubs named United) is not two-team evidence.
+        tokens = [s.split()[-1].casefold() for s in sides if s.strip()]
+        if len(tokens) != 2 or tokens[0] == tokens[1]:continue
+        if all(re.search(r'\b'+re.escape(token)+r'\b',title,re.I) for token in tokens):
             if abs(a-start)>3600:
                 weekday=dt.datetime.fromtimestamp(a,ET_ZONE).weekday()
-                if not any(w in title and weekday==d for w,d in [('MNF',0),('TNF',3),('SNF',6)]):
+                if league not in (None, 'NFL') or not any(re.search(r'\b'+w+r'\b',title,re.I) and weekday==d for w,d in [('MNF',0),('TNF',3),('SNF',6)]):
                     continue
             hits.add((a,name,final))
     return next(iter(hits)) if len(hits)==1 else None
@@ -98,18 +106,20 @@ def build_slots(now,found,games):
         slots=set()
         for a,b,t in found.get(k,()):
             if not t.endswith('(Live)') or not 3600<=b-a<=21600:continue
-            hit=match(t,a,games.get(league,()))
+            hit=match(t,a,games.get(league,()),league)
             if not hit:continue
             start,name,final=hit
             stop=start+b-a
-            if final:stop=min(stop,now)
-            if stop<=now-86400 or start>=now+172800 or stop<=start:continue
+            # Final games are no longer candidates for a live event listing.
+            if final:continue
+            if stop<=now-LOOKBACK or start>=now+HORIZON or stop<=start:continue
+            start,stop=max(start,now-LOOKBACK),min(stop,now+HORIZON)
             title=league+' - '+name
             slots.add((start,stop,title))
         rows=[]
         def add(a,b,title):
             if a<b:rows.append((a,b,title,'',''))
-        cursor=now-10800
+        cursor=now-LOOKBACK
         for a,b,title in sorted(slots):
             if any(l<b and r>a and (l,r,n)!=(a,b,title) for l,r,n in slots):continue
             if b<=cursor:continue
@@ -117,6 +127,6 @@ def build_slots(now,found,games):
             add(cursor,a,'Unverified feed | Next '+stamp+' | '+title)
             add(a,b,'Unverified feed | '+title)
             cursor=b
-        add(cursor,now+24*3600,label+' - No confirmed event')
+        add(cursor,now+HORIZON,label+' - No confirmed event')
         result[k]=rows
     return result
