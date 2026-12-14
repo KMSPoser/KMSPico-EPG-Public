@@ -1,0 +1,22 @@
+name: Offline event slot QA
+on:
+  push:
+    branches: [fix/event-slot-evidence-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test schedule labeling and fallback
+        run: |
+          python3 -m compileall -q stations
+          python3 -m unittest discover -s stations -p 'test_*.py' -v
