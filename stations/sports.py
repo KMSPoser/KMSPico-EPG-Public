@@ -1,4 +1,4 @@
-import json, datetime as dt, collections, concurrent.futures, time
+import json, datetime as dt, collections, concurrent.futures, time, re
 
 def correct_nhln(rows, fixtures, now, horizon):
     """Use U.S. national NHLN assignments only. Return rows and corrections."""
@@ -50,6 +50,55 @@ def local_match(names, text):
             matches.append(name)
     return matches[0] if len(matches) == 1 else None
 
+# Explicit timetable IDs only; network name similarity does not establish a feed.
+REGIONAL_NETWORKS = {
+    'msg': ('msg.us',),
+    'nbc sports boston': ('NBCSportsBostonHD(NBCSBH).us',),
+    'nbc sports california': ('NBCSportsCaliforniaHD(NBSCAHD).us',),
+    'nbc sports philadelphia': ('NBCSportsPhiladelphiaHD(NBCSPAH).us',),
+    'nesn': ('nesn.us',),
+    'nesn plus': ('nesnplus.us',),
+    'sportsnet pittsburgh': ('sportsnetpittsburgh.us',),
+    'cw': ('cw8kpax.us',),
+    'the cw': ('cw8kpax.us',),
+}
+NON_GAME = re.compile(r'\b(?:pre[ -]?game|post[ -]?game|recap|highlights?|tonight|replay|encore|studio|countdown)\b', re.I)
+
+def eligible_game_slot(league, kickoff, row):
+    a, b, title, sub, desc = row
+    return (abs(a - kickoff) <= 1800 and a <= kickoff < b
+            and 5400 <= b - a <= 21600
+            and re.search(r'\b' + re.escape(league) + r'\b', title, re.I)
+            and re.search(r'\blive\b', title, re.I)
+            and not NON_GAME.search(title))
+
+def generic_game_title(league, title):
+    cleaned = re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()
+    names = {'NFL': 'football', 'NHL': 'hockey', 'NBA': 'basketball',
+             'MLB': 'baseball', 'WNBA': 'basketball', 'MLS': 'soccer'}
+    suffix = names.get(league, '')
+    allowed = {f'live {league.lower()}', f'{league.lower()} live'}
+    if suffix:
+        allowed.update({f'live {league.lower()} {suffix}', f'{league.lower()} {suffix} live'})
+    return cleaned in allowed
+
+def choose_matchup(league, kickoff, row, names, regional):
+    if not eligible_game_slot(league, kickoff, row):
+        return None
+    title, sub, desc = row[2:]
+    generic = generic_game_title(league, title)
+    if regional:
+        # A national network assignment alone cannot identify a local broadcast.
+        match = local_match(names, ' '.join((title, sub, desc)))
+        if not match or (not generic and local_match(names, title) != match):
+            return None
+        return match
+    if len(names) != 1:
+        return None
+    match = next(iter(names))
+    # Never replace an already specific conflicting title on weaker evidence.
+    return match if generic or local_match(names, title) == match else None
+
 def enrich(chosen, now, download):
     day = dt.datetime.fromtimestamp(now - 36000, dt.timezone.utc).date()
     events = []
@@ -94,25 +143,28 @@ def enrich(chosen, now, download):
     nets = {'NHLN': ['nhl.us'], 'MSG': ['msg.us'], 'ESPN': ['espn.us'], 'ESPN2': ['espn2.us'], 'TNT': ['tnt.us'], 'NBA TV': ['nbatv.us'], 'MLB Network': ['mlbnetwork.us'], 'NFL Network': ['nflnetwork.us'], 'FS1': ['fs1.us']}
     local = {'NBC':'nbc','ABC':'abc','CBS':'cbs','Fox':'fox'}
     for network, prefix in local.items():
-        nets[network] = [k for k in chosen if k.startswith(prefix) and k.endswith('.us')
-                         and not k.startswith(('nbcsports','cbssports','foxsports','nbcsn'))]
+        nets[network] = [k for k in chosen if k.lower().startswith(prefix) and k.lower().endswith('.us')
+                         and not k.lower().startswith(('nbcsports','cbssports','foxsports','nbcsn'))]
+    nets = {n.casefold(): ids for n, ids in nets.items()}
+    nets.update(REGIONAL_NETWORKS)
+    regional = {n.casefold() for n in local} | set(REGIONAL_NETWORKS)
     if 'nhl.us' in chosen:
         chosen['nhl.us'], edits = correct_nhln(chosen['nhl.us'], games, now, now+96*3600)
         events.extend(edits)
     for league, t, n, name in sorted(set(games)):
-        if n == 'NHLN':
+        network = n.strip().casefold()
+        if network == 'nhln':
             continue
-        for k in nets.get(n, []):
+        for k in nets.get(network, ()):
             rows = chosen.get(k, [])
-            for j, (a, b, title, sub, desc) in enumerate(rows):
-                if abs(a - t) > 1800 or b <= t or league not in title or ('live' not in title.lower()) or (b - a < 5400):
+            for j, row in enumerate(rows):
+                a, b, title, sub, desc = row
+                names = {gn for gl, gt, gnet, gn in games
+                         if gl == league and gnet.strip().casefold() == network and abs(gt-a) <= 1800}
+                if choose_matchup(league, t, row, names, network in regional) != name:
                     continue
-                names = {gn for gl,gt,gnet,gn in games if gl == league and gnet == n and abs(gt-a) <= 1800}
-                if n in local:
-                    if local_match(names, sub+' '+desc) != name:
-                        continue
-                elif len(names) != 1:
-                    continue
-                rows[j] = (a, b, 'Live: ' + league + ' - ' + name, sub, desc)
-                events.append([k, a, b, name])
+                replacement = 'Live: ' + league + ' - ' + name
+                if title != replacement:
+                    rows[j] = (a, b, replacement, sub, desc)
+                    events.append([k, a, b, name])
     return events

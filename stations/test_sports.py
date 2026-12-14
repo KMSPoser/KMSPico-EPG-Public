@@ -1,5 +1,5 @@
 import unittest
-from sports import correct_nhln, local_match
+from sports import correct_nhln, local_match, choose_matchup, REGIONAL_NETWORKS
 
 from event_slots import match, build_slots, SLOTS, valid_slot_title, event_inputs
 from pathlib import Path
@@ -57,6 +57,42 @@ class Events(unittest.TestCase):
             with patch('event_slots.assignments',return_value={'dummy-37542':[]}):
                 self.assertEqual(event_inputs(path, int, int(time.time())),
                                  ({}, {}, 'event_source_incomplete'))
+
+class RegionalMatchups(unittest.TestCase):
+    kickoff = 50000
+    game = 'Devils at Bruins'
+    def select(self, title, sub='', desc='', regional=True, names=None, start=None):
+        a = self.kickoff if start is None else start
+        row = (a, a+10800, title, sub, desc)
+        return choose_matchup('NHL', self.kickoff, row,
+                              {self.game} if names is None else names, regional)
+    def test_regional_generic_with_both_teams(self):
+        self.assertEqual(self.select('Live: NHL Hockey', 'Bruins host Devils'), self.game)
+    def test_regional_generic_without_teams(self):
+        self.assertIsNone(self.select('Live: NHL Hockey'))
+        self.assertIsNone(self.select('Live: NHL Hockey', 'Bruins'))
+    def test_ambiguous_regional_match(self):
+        self.assertIsNone(self.select('Live: NHL Hockey', 'Bruins Devils Rangers Flyers',
+                                     names={self.game, 'Rangers at Flyers'}))
+    def test_wrong_specific_title_preserved(self):
+        self.assertIsNone(self.select('Live: NHL - Rangers at Flyers', 'Bruins Devils'))
+    def test_national_generic(self):
+        self.assertEqual(self.select('live: nhl hockey', regional=False), self.game)
+    def test_national_conflicting_games(self):
+        self.assertIsNone(self.select('Live: NHL Hockey', regional=False,
+                                     names={self.game, 'Rangers at Flyers'}))
+    def test_non_game_programs(self):
+        for title in ('Live: NHL Pregame', 'Live: NHL Post-game', 'Live: NHL Replay',
+                      'Live: NHL Highlights', 'Live: NHL Tonight'):
+            with self.subTest(title=title):
+                self.assertIsNone(self.select(title, 'Bruins Devils', regional=False))
+    def test_kickoff_must_be_inside_slot(self):
+        self.assertIsNone(self.select('Live: NHL Hockey', 'Bruins Devils',
+                                     start=self.kickoff+60))
+    def test_exact_existing_regional_ids(self):
+        self.assertEqual(REGIONAL_NETWORKS['cw'], ('cw8kpax.us',))
+        self.assertEqual(REGIONAL_NETWORKS['nbc sports philadelphia'],
+                         ('NBCSportsPhiladelphiaHD(NBCSPAH).us',))
 
 class Hockey(unittest.TestCase):
     start=50000
