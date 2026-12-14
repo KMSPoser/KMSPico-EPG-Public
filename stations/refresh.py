@@ -3,7 +3,7 @@ import subprocess, gzip, json, os, re, time, datetime as dt, urllib.request, shu
 from pathlib import Path
 from functools import lru_cache
 os.chdir(Path(__file__).resolve().parent)
-from event_slots import SLOTS, assignments, schedule, build_slots
+from event_slots import SLOTS, event_inputs, build_slots
 M = json.load(open('aliases.json'))
 C = {k:k for k in M} | SLOTS
 unsafe = re.compile(r'://|www[.]|/live/|/movie/|/series/|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+|(?:username|token|password|key)=',re.I)
@@ -131,11 +131,13 @@ def write(chosen, now, events):
         raise ValueError('Coverage dropped')
     if '--sports' in sys.argv:
         fetch_feed('live')
-    found = assignments('live.gz',parse)
-    if len(found)<100:
-        raise ValueError('Missing event data')
-    slots = build_slots(now,found,schedule(now))
-    print('Event source IDs',len(found),'scheduled slots',sum(any('No confirmed event' not in x[2] for x in rows) for rows in slots.values()))
+    found, games, event_status = event_inputs(Path('live.gz'), parse, now)
+    slots = build_slots(now, found, games)
+    report['event_status'] = event_status
+    report['event_source_ids'] = len(found)
+    report['event_listed_slots'] = sum(any(x[2].startswith('Unverified feed | ') for x in rows) for rows in slots.values())
+    Path('attempt.json').write_text(json.dumps(report, indent=1))
+    print('Event status', event_status, 'source IDs',len(found),'listed slots',report['event_listed_slots'])
     chosen.update(slots)
     with gzip.open('new.tmp', 'wb', compresslevel=4) as g:
         g.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
