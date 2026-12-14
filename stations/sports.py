@@ -90,7 +90,7 @@ def enrich(chosen, now, download):
         except Exception as e:
             print(league, type(e).__name__)
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        list(pool.map(get, [(l, p, (day + dt.timedelta(days=i)).strftime('%Y%m%d')) for l, p in [('NFL', 'football/nfl'), ('NBA', 'basketball/nba'), ('MLB', 'baseball/mlb')] for i in range(5)]))
+        list(pool.map(get, [(l, p, (day + dt.timedelta(days=i)).strftime('%Y%m%d')) for l, p in [('NFL', 'football/nfl'), ('NBA', 'basketball/nba'), ('MLB', 'baseball/mlb'), ('WNBA', 'basketball/wnba'), ('MLS', 'soccer/usa.1')] for i in range(3 if l in ('WNBA','MLS') else 5)]))
     nets = {'NHLN': ['nhl.us'], 'MSG': ['msg.us'], 'ESPN': ['espn.us'], 'ESPN2': ['espn2.us'], 'TNT': ['tnt.us'], 'NBA TV': ['nbatv.us'], 'MLB Network': ['mlbnetwork.us'], 'NFL Network': ['nflnetwork.us'], 'FS1': ['fs1.us']}
     local = {'NBC':'nbc','ABC':'abc','CBS':'cbs','Fox':'fox'}
     for network, prefix in local.items():

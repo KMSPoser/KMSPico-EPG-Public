@@ -5,7 +5,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from refresh import C, parse
+from refresh import C, M, SLOTS, parse
 
 status = json.loads(Path('status.json').read_text())
 now = status['updated']
@@ -27,7 +27,8 @@ with gzip.open('guide.xml.gz') as data:
             count += 1
             seconds[key] += max(0, min(now + 43200, b) - max(now, a))
             row.clear()
-good = {k for k, sec in seconds.items() if sec >= 38880}
+good = {k for k, sec in seconds.items() if k in M and sec >= 38880}
+assert set(SLOTS) <= ids and all(seconds[k] == 43200 for k in SLOTS)
 assert len(good) == status['counts']['12'] >= 1020
 assert {'nhl.us', 'msg.us', 'espn.us', 'nflnetwork.us', 'nbatv.us', 'mlbnetwork.us'} <= good
 print(f'{count} programmes, {len(good)} IDs with at least 90% airtime in 12 hours')

@@ -3,9 +3,9 @@ import subprocess, gzip, json, os, re, time, datetime as dt, urllib.request, shu
 from pathlib import Path
 from functools import lru_cache
 os.chdir(Path(__file__).resolve().parent)
-C = {}
+from event_slots import SLOTS, assignments, schedule, build_slots
 M = json.load(open('aliases.json'))
-C = {k:k for k in M}
+C = {k:k for k in M} | SLOTS
 unsafe = re.compile(r'://|www[.]|/live/|/movie/|/series/|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+|(?:username|token|password|key)=',re.I)
 UTC = dt.timezone.utc
 
@@ -120,7 +120,7 @@ def write(chosen, now, events):
         chosen['nhl.us'] = fresh
     events = enrich(chosen, now, download)
     counts = {h: sum((score(r, now, h) >= 0.9 for r in chosen.values())) for h in (12, 24, 72, 168)}
-    missing = [k for k in C if score(chosen.get(k, []), now, 12) < 0.9]
+    missing = [k for k in M if score(chosen.get(k, []), now, 12) < 0.9]
     print(counts, 'missing', len(missing), 'sports', len(events), flush=True)
     report = dict(updated=now, counts=counts, missing=missing, events=events)
     Path('attempt.json').write_text(json.dumps(report, indent=1))
@@ -129,6 +129,14 @@ def write(chosen, now, events):
         raise ValueError('Sports coverage dropped')
     if counts[12] < max(1020, json.loads(old.read_text())['counts']['12'] * 0.97 if old.exists() else 0):
         raise ValueError('Coverage dropped')
+    if '--sports' in sys.argv:
+        fetch_feed('live')
+    found = assignments('live.gz',parse)
+    if len(found)<100:
+        raise ValueError('Missing event data')
+    slots = build_slots(now,found,schedule(now))
+    print('Event source IDs',len(found),'scheduled slots',sum(any('No confirmed event' not in x[2] for x in rows) for rows in slots.values()))
+    chosen.update(slots)
     with gzip.open('new.tmp', 'wb', compresslevel=4) as g:
         g.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
         for k in sorted(chosen):
