@@ -1,0 +1,44 @@
+name: Refresh station times
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stations.yml', 'stations/**']
+  schedule:
+    - cron: '37 */6 * * *'
+    - cron: '37 3,9,15,21 * * *'
+permissions:
+  contents: write
+concurrency: station-feed
+jobs:
+  listings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate station timetable
+        env:
+          CRON: ${{ github.event.schedule }}
+        run: |
+          set -eu
+          if [ "$CRON" = '37 3,9,15,21 * * *' ] && git fetch --depth=1 origin refs/heads/timetable; then
+            git show FETCH_HEAD:guide.xml.gz > stations/prior.gz
+            python3 stations/refresh.py --sports
+          else
+            python3 stations/refresh.py
+          fi
+          python3 stations/verify.py
+      - name: Publish only validated XMLTV
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w stations/guide.xml.gz)
+          tree=$(printf '100644 blob %s\tguide.xml.gz\n' "$blob" | git mktree)
+          previous=$(git ls-remote origin refs/heads/timetable | cut -f1)
+          if [ -n "$previous" ]; then
+            git fetch --depth=1 origin refs/heads/timetable
+            if [ "$(git rev-parse FETCH_HEAD:guide.xml.gz)" = "$blob" ]; then exit 0; fi
+          fi
+          revision=$(git commit-tree "$tree" -m 'Publish current station times')
+          git push --force-with-lease="refs/heads/timetable:$previous" origin "$revision:refs/heads/timetable"

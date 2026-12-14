@@ -1,0 +1,159 @@
+import concurrent.futures
+import subprocess, gzip, json, os, re, time, datetime as dt, urllib.request, shutil, sys, html, collections, xml.etree.ElementTree as E
+from pathlib import Path
+from functools import lru_cache
+os.chdir(Path(__file__).resolve().parent)
+C = {}
+M = json.load(open('aliases.json'))
+C = {k:k for k in M}
+unsafe = re.compile(r'://|www[.]|/live/|/movie/|/series/|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+|(?:username|token|password|key)=',re.I)
+UTC = dt.timezone.utc
+
+def download(name, url):
+    p = Path(name)
+    if '--offline' in sys.argv:
+        return p
+    tmp = Path(name + '.part')
+    try:
+        subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '50', '--retry', '1', '--retry-max-time', '60', '-o', str(tmp), url], check=True)
+        if name.endswith('.gz'):
+            with gzip.open(tmp) as f:
+                while f.read(1024 * 1024):
+                    pass
+        else:
+            json.load(tmp.open())
+        os.replace(tmp, p)
+    except Exception as e:
+        print(name, type(e).__name__, flush=True)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return p
+
+@lru_cache(None)
+def stamp(t):
+    return dt.datetime.fromtimestamp(t, UTC).strftime('%Y%m%d%H%M%S +0000')
+
+@lru_cache(None)
+def parse(t):
+    return int(dt.datetime.strptime(t, '%Y%m%d%H%M%S %z').timestamp())
+
+def fetch_feed(f):
+    url = 'https://raw.githubusercontent.com/ferteque/Curated-M3U-Repository/main/epg41.xml.gz' if f == 'live' else 'https://epgshare01.online/epgshare01/epg_ripper_' + f + '.xml.gz'
+    return download(f + '.gz', url)
+
+def extract(f, now):
+    wanted = {i for a in M.values() for n, i in a if n == f}
+    p = Path(f + '.gz')
+    data = collections.defaultdict(list)
+    if not p.exists() or time.time() - p.stat().st_mtime > 129600:
+        return data
+    with gzip.open(p) as src:
+        it = E.iterparse(src, events=('start', 'end'))
+        root = next(it)[1]
+        for ev, x in it:
+            if ev != 'end' or x.tag != 'programme':
+                continue
+            i = x.get('channel')
+            if i in wanted:
+                try:
+                    a, b = (parse(x.get('start')), parse(x.get('stop')))
+                    title = (x.findtext('title') or '').strip()
+                    if 0 < len(title) <= 160 and not unsafe.search(title) and now - 10800 < b and a < now + 129600 and (0 < b - a <= 86400) and (title.lower() not in ('', 'no information', 'no data', 'tba', 'off air', 'to be announced', 'no program information')):
+                        data[i].append((a, b, title, x.findtext('sub-title') or '', x.findtext('desc') or ''))
+                except (TypeError, ValueError):
+                    pass
+            root.clear()
+    print(f, len(data), flush=True)
+    return data
+
+def clean(rows):
+    out = []
+    for row in sorted(set(rows)):
+        if not out or row[0] >= out[-1][1]:
+            out.append(row)
+    return out
+
+def score(rows, now, hours):
+    return sum((max(0, min(b, now + hours * 3600) - max(a, now)) for a, b, *_ in rows)) / (hours * 3600)
+
+def build(now):
+    feeds = {}
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        list(pool.map(fetch_feed, sorted({f for a in M.values() for f, i in a})))
+    for f in sorted({f for a in M.values() for f, i in a}):
+        try:
+            feeds[f] = extract(f, now)
+        except Exception as e:
+            print(f, type(e).__name__)
+            feeds[f] = {}
+    chosen = {}
+    src = {}
+    for k, opts in M.items():
+        candidates = [(clean(feeds[f].get(i, [])), f, i) for f, i in opts]
+        if candidates:
+            rows, f, i = max(candidates, key=lambda x: (score(x[0], now, 12) >= 0.9, score(x[0], now, 12)))
+            if rows:
+                import bisect
+                rows = list(rows)
+                used = []
+                for other, source, ident in candidates:
+                    if source == f:
+                        continue
+                    for record in other:
+                        j = bisect.bisect_left(rows, record)
+                        if (not j or rows[j - 1][1] <= record[0]) and (j == len(rows) or rows[j][0] >= record[1]):
+                            rows.insert(j, record)
+                            if source not in used:
+                                used.append(source)
+                chosen[k] = rows
+                src[k] = [f, i, used]
+    write(chosen, now, [])
+
+def write(chosen, now, events):
+    from sports import enrich
+    events = enrich(chosen, now, download)
+    counts = {h: sum((score(r, now, h) >= 0.9 for r in chosen.values())) for h in (12, 24, 72, 168)}
+    missing = [k for k in C if score(chosen.get(k, []), now, 12) < 0.9]
+    print(counts, 'missing', len(missing), 'sports', len(events), flush=True)
+    report = dict(updated=now, counts=counts, missing=missing, events=events)
+    Path('attempt.json').write_text(json.dumps(report, indent=1))
+    old = Path('status.json')
+    if not all((score(chosen.get(k, []), now, 12) >= 0.9 for k in ['nhl.us', 'msg.us', 'espn.us', 'nflnetwork.us', 'nbatv.us', 'mlbnetwork.us'])):
+        raise ValueError('Sports coverage dropped')
+    if counts[12] < max(1020, json.loads(old.read_text())['counts']['12'] * 0.97 if old.exists() else 0):
+        raise ValueError('Coverage dropped')
+    with gzip.open('new.tmp', 'wb', compresslevel=4) as g:
+        g.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
+        for k in sorted(chosen):
+            x = E.Element('channel', id=k)
+            E.SubElement(x, 'display-name').text = C[k]
+            g.write(E.tostring(x, encoding='utf8', xml_declaration=False) + b'\n')
+        for k in sorted(chosen):
+            for a, b, t, u, d in chosen[k]:
+                x = E.Element('programme', channel=k, start=stamp(a), stop=stamp(b))
+                for tag, val in [('title', t)]:
+                    if val:
+                        E.SubElement(x, tag).text = val
+                g.write(E.tostring(x, encoding='utf8', xml_declaration=False) + b'\n')
+        g.write(b'</tv>')
+    with gzip.open('new.tmp') as g:
+        for _, x in E.iterparse(g):
+            x.clear()
+    os.replace('new.tmp', 'guide.xml.gz')
+    shutil.copyfile('attempt.json', 'status.tmp')
+    os.replace('status.tmp', old)
+if __name__ == '__main__':
+    now = int(time.time())
+    if '--sports' in sys.argv and Path('prior.gz').exists():
+        chosen = collections.defaultdict(list)
+        with gzip.open('prior.gz') as fp:
+            for _,x in E.iterparse(fp):
+                if x.tag == 'programme' and x.get('channel') in M:
+                    chosen[x.get('channel')].append((parse(x.get('start')),parse(x.get('stop')),x.findtext('title'),'',''))
+                    x.clear()
+        if sum(score(r, now, 12)>=.9 for r in chosen.values())>=1020:
+            write(chosen,now,[])
+        else:
+            build(now)
+    else:
+        build(now)
