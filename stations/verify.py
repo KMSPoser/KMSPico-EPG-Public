@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from refresh import C, M, SLOTS, parse
+from event_slots import valid_slot_title
 
 status = json.loads(Path('status.json').read_text())
 now = status['updated']
@@ -22,7 +23,10 @@ with gzip.open('guide.xml.gz') as data:
             key = row.get('channel')
             a, b = parse(row.get('start')), parse(row.get('stop'))
             assert key in ids and end.get(key, 0) <= a < b
-            assert row.findtext('title', '').strip()
+            title = row.findtext('title', '').strip()
+            assert title
+            if key in SLOTS and not valid_slot_title(key, title):
+                raise ValueError('Unsupported event confidence label')
             end[key] = b
             count += 1
             seconds[key] += max(0, min(now + 43200, b) - max(now, a))
