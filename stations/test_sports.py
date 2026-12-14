@@ -1,7 +1,7 @@
 import unittest
 from sports import correct_nhln, local_match, choose_matchup, REGIONAL_NETWORKS
 
-from event_slots import match, build_slots, SLOTS, valid_slot_title, event_inputs
+from event_slots import match, build_slots, SLOTS, valid_slot_title, event_inputs, schedule, HORIZON, LOOKBACK
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -41,8 +41,50 @@ class Events(unittest.TestCase):
         rows = build_slots(now, {}, {})
         self.assertEqual(len(rows), 161)
         for key, entries in rows.items():
-            self.assertEqual(entries, [(now-10800,now+86400,SLOTS[key]+' - No confirmed event','','')])
+            self.assertEqual(entries, [(now-10800,now+HORIZON,SLOTS[key]+' - No confirmed event','','')])
             self.assertTrue(valid_slot_title(key, entries[0][2]))
+
+    def test_shared_nickname_not_two_teams(self):
+        self.assertIsNone(match('United (Live)',50000,
+                         [(50000,'Atlanta United at D.C. United',False)],'MLS'))
+
+    def test_nfl_day_correction_not_applied_to_other_sports(self):
+        kickoff=1797297300
+        self.assertIsNone(match('MNF Steelers at Jaguars',kickoff-86400,
+                         [(kickoff,'Steelers at Jaguars',False)],'NBA'))
+
+    def test_final_event_is_not_upcoming_or_live(self):
+        now=50000
+        source={'dummy-37542':[(now-3600,now+7200,'Bills at Packers (Live)')]}
+        rows=build_slots(now,source,{'NFL':[(now-3600,'Bills at Packers',True)]})
+        self.assertEqual(rows['dummy-37542'],
+                         [(now-LOOKBACK,now+HORIZON,SLOTS['dummy-37542']+' - No confirmed event','','')])
+
+    def test_event_rows_cover_exact_window(self):
+        now=50000
+        start=now+HORIZON-1800
+        source={'dummy-37542':[(start,start+10800,'Bills at Packers (Live)')]}
+        rows=build_slots(now,source,{'NFL':[(start,'Bills at Packers',False)]})['dummy-37542']
+        self.assertEqual(rows[0][0],now-LOOKBACK)
+        self.assertEqual(rows[-1][1],now+HORIZON)
+        self.assertTrue(all(a[1]==b[0] for a,b in zip(rows,rows[1:])))
+        self.assertEqual(rows[-1][2],'Unverified feed | NFL - Bills at Packers')
+
+    def test_stale_hockey_snapshot_does_not_label_events(self):
+        import os
+        import json
+        with TemporaryDirectory() as td:
+            path=Path(td)/'nhl.json'
+            path.write_text(json.dumps({'gameWeek':[{'games':[{'gameScheduleState':'OK',
+                'gameState':'FUT','startTimeUTC':'2026-12-14T20:00:00Z',
+                'awayTeam':{'commonName':{'default':'Devils'}},
+                'homeTeam':{'commonName':{'default':'Bruins'}}}]}]}))
+            now=int(time.time())
+            os.utime(path,(now-90000,now-90000))
+            with patch('event_slots.ROOT',Path(td)):
+                self.assertNotIn('NHL',schedule(now))
+                os.utime(path,(now,now))
+                self.assertEqual(len(schedule(now)['NHL']),1)
 
     def test_missing_event_file_does_not_block_station_refresh(self):
         with TemporaryDirectory() as td:
