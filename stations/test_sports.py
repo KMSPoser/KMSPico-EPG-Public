@@ -1,5 +1,5 @@
 import unittest
-from sports import correct_nhln
+from sports import correct_nhln, local_match
 
 class Hockey(unittest.TestCase):
     start=50000
@@ -10,6 +10,12 @@ class Hockey(unittest.TestCase):
         output,edits=correct_nhln(items,games,self.start-60,self.start+86400)
         self.assertTrue(all(a[1]<=b[0] for a,b in zip(output,output[1:])))
         return [(a-self.start,b-self.start,t) for a,b,t,*_ in output]
+    def test_local(self):
+        game = 'Buffalo Bills at Green Bay Packers'
+        games = {game, 'Philadelphia Eagles at Dallas Cowboys'}
+        self.assertEqual(local_match(games,'The Packers host the Bills'), game)
+        self.assertIsNone(local_match(games,'NFL Football'))
+        self.assertIsNone(local_match(games,'Bills Packers Eagles Cowboys'))
     def test_recap(self):
         self.assertEqual(self.apply([(-600,12000,'4 Nations Face-Off Recap')]),[(-600,0,'4 Nations Face-Off Recap'),(0,9000,'Live: NHL - Devils at Bruins'),(9000,12000,'4 Nations Face-Off Recap')])
     def test_published_duration(self):

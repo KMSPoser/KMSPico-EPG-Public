@@ -41,6 +41,15 @@ def correct_nhln(rows, fixtures, now, horizon):
         edits.append(['nhl.us',a,b,name])
     return rows, edits
 
+def local_match(names, text):
+    import re
+    matches = []
+    for name in names:
+        sides = name.split(' at ')
+        if len(sides) == 2 and all(s.strip() and re.search(r'\b' + re.escape(s.split()[-1]) + r'\b', text, re.I) for s in sides):
+            matches.append(name)
+    return matches[0] if len(matches) == 1 else None
+
 def enrich(chosen, now, download):
     day = dt.datetime.fromtimestamp(now - 36000, dt.timezone.utc).date()
     events = []
@@ -82,7 +91,11 @@ def enrich(chosen, now, download):
             print(league, type(e).__name__)
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         list(pool.map(get, [(l, p, (day + dt.timedelta(days=i)).strftime('%Y%m%d')) for l, p in [('NFL', 'football/nfl'), ('NBA', 'basketball/nba'), ('MLB', 'baseball/mlb')] for i in range(5)]))
-    nets = {'NHLN': ['nhl.us'], 'MSG': ['msg.us'], 'ESPN': ['espn.us'], 'ESPN2': ['espn2.us'], 'TNT': ['tnt.us'], 'NBA TV': ['nbatv.us'], 'MLB Network': ['mlbnetwork.us'], 'NFL Network': ['nflnetwork.us'], 'FS1': ['fs1.us'], 'NBC': ['nbcwnbcnycny.us', 'nbcwcauphiladelphiapa.us'], 'ABC': ['abcwabcnycny.us', 'abcwpviphiladelphiapa.us'], 'CBS': ['cbswcbsnycny.us', 'cbskywphiladelphiapa.us'], 'Fox': ['foxwnywnycny.us', 'foxphiladelphia.us']}
+    nets = {'NHLN': ['nhl.us'], 'MSG': ['msg.us'], 'ESPN': ['espn.us'], 'ESPN2': ['espn2.us'], 'TNT': ['tnt.us'], 'NBA TV': ['nbatv.us'], 'MLB Network': ['mlbnetwork.us'], 'NFL Network': ['nflnetwork.us'], 'FS1': ['fs1.us']}
+    local = {'NBC':'nbc','ABC':'abc','CBS':'cbs','Fox':'fox'}
+    for network, prefix in local.items():
+        nets[network] = [k for k in chosen if k.startswith(prefix) and k.endswith('.us')
+                         and not k.startswith(('nbcsports','cbssports','foxsports','nbcsn'))]
     if 'nhl.us' in chosen:
         chosen['nhl.us'], edits = correct_nhln(chosen['nhl.us'], games, now, now+96*3600)
         events.extend(edits)
@@ -94,9 +107,11 @@ def enrich(chosen, now, download):
             for j, (a, b, title, sub, desc) in enumerate(rows):
                 if abs(a - t) > 1800 or b <= t or league not in title or ('live' not in title.lower()) or (b - a < 5400):
                     continue
-                if len({gn for gl, gt, gnet, gn in games if gl == league and gnet == n and (abs(gt - a) <= 1800)}) != 1:
-                    continue
-                if n in ('Fox', 'CBS', 'NBC', 'ABC') and (not all((side.split()[-1].lower() in (desc + sub).lower() for side in name.split(' at ')))):
+                names = {gn for gl,gt,gnet,gn in games if gl == league and gnet == n and abs(gt-a) <= 1800}
+                if n in local:
+                    if local_match(names, sub+' '+desc) != name:
+                        continue
+                elif len(names) != 1:
                     continue
                 rows[j] = (a, b, 'Live: ' + league + ' - ' + name, sub, desc)
                 events.append([k, a, b, name])
