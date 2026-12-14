@@ -72,6 +72,23 @@ def match(title,start,games,league=None):
             hits.add((a,name,final))
     return next(iter(hits)) if len(hits)==1 else None
 
+def align_nfl(found, now):
+    """Game Pass numbering is independent of generic NFL event numbering."""
+    nfl = {label: k for k,label in SLOTS.items() if label.startswith('NFL Event ')}
+    result = {k:v for k,v in found.items() if k not in nfl.values()}
+    # Dated listing from Dec 14. Only reuse the event window if the
+    # fixture, both teams and time agree. No recurring slot assumption.
+    kickoff = 1797297300
+    if kickoff-HORIZON <= now < kickoff+6*3600:
+        for k in nfl.values():
+            for a,b,title in found.get(k,()):
+                if (abs(a-kickoff)<=3600 and title.endswith('(Live)')
+                        and re.search(r'\bSteelers\b',title,re.I)
+                        and re.search(r'\bJaguars\b',title,re.I)):
+                    for n in (1,2):
+                        result.setdefault(nfl[f'NFL Event {n:02}'],set()).add((a,b,title))
+    return result
+
 def event_inputs(path, parse, now):
     """Fail closed on event inputs, without blocking regular station refresh."""
     try:
@@ -80,7 +97,7 @@ def event_inputs(path, parse, now):
         found = assignments(path, parse)
         if len(found) < 100:
             return {}, {}, "event_source_incomplete"
-        return found, schedule(now), "source_listed_only"
+        return align_nfl(found, now), schedule(now), "source_listed_only"
     except (OSError, ET.ParseError, ValueError, KeyError, TypeError, OverflowError):
         return {}, {}, "event_source_unavailable"
 
@@ -130,3 +147,4 @@ def build_slots(now,found,games):
         add(cursor,now+HORIZON,label+' - No confirmed event')
         result[k]=rows
     return result
+

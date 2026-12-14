@@ -8,6 +8,15 @@ from unittest.mock import patch
 import time
 
 class Events(unittest.TestCase):
+    def test_separate_pass_numbering(self):
+        from event_slots import align_nfl
+        t=1797297300
+        row=(t,t+13500,'Steelers at Jaguars (Live)')
+        data={'dummy-4861':[row], 'other':[row]}
+        self.assertEqual(set(align_nfl(data,t)),{'dummy-37542','dummy-4833','other'})
+        self.assertEqual(align_nfl(data,t+86400),{'other':[row]})
+        self.assertFalse(align_nfl({'dummy-4861':[(t,t+13500,'Steelers at Bills (Live)')]},t))
+
     def test_monday(self):
         kickoff=1797297300
         game=(kickoff,'Pittsburgh Steelers at Jacksonville Jaguars',False)
