@@ -5,7 +5,9 @@ from functools import lru_cache
 os.chdir(Path(__file__).resolve().parent)
 from event_slots import SLOTS, event_inputs, build_slots
 M = json.load(open('aliases.json'))
-C = {k:k for k in M} | SLOTS
+from local_ext import LOCAL, RED, redzone
+M.update(LOCAL)
+C = {k:k for k in M} | SLOTS | {RED: 'NFL RedZone'}
 unsafe = re.compile(r'://|www[.]|/live/|/movie/|/series/|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+|(?:username|token|password|key)=',re.I)
 UTC = dt.timezone.utc
 
@@ -58,7 +60,7 @@ def extract(f, now):
                 try:
                     a, b = (parse(x.get('start')), parse(x.get('stop')))
                     title = (x.findtext('title') or '').strip()
-                    if 0 < len(title) <= 160 and not unsafe.search(title) and now - 10800 < b and a < now + 345600 and (0 < b - a <= 86400) and (title.lower() not in ('', 'no information', 'no data', 'tba', 'off air', 'to be announced', 'no program information')):
+                    if 0 < len(title) <= 160 and not unsafe.search(title) and now - 10800 < b and a < now + 7 * 86400 and (0 < b - a <= 86400) and (title.lower() not in ('', 'no information', 'no data', 'tba', 'off air', 'to be announced', 'no program information')):
                         data[i].append((a, b, title, x.findtext('sub-title') or '', x.findtext('desc') or ''))
                 except (TypeError, ValueError):
                     pass
@@ -139,6 +141,7 @@ def write(chosen, now, events):
     Path('attempt.json').write_text(json.dumps(report, indent=1))
     print('Event status', event_status, 'source IDs',len(found),'listed slots',report['event_listed_slots'])
     chosen.update(slots)
+    chosen[RED] = redzone(chosen, now)
     with gzip.open('new.tmp', 'wb', compresslevel=4) as g:
         g.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
         for k in sorted(chosen):
@@ -174,3 +177,4 @@ if __name__ == '__main__':
             build(now)
     else:
         build(now)
+

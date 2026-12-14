@@ -167,4 +167,16 @@ class Hockey(unittest.TestCase):
         self.assertEqual(self.apply([(8000,10000,'Live: Postgame')])[0][1],8000)
     def test_past(self):
         self.assertEqual(correct_nhln([], [('NHL',50000,'NHLN',self.name)],70000,80000),([],[]))
+class RedZoneTests(unittest.TestCase):
+    def test_schedule(self):
+        from local_ext import redzone
+        event=(1000,26200,'Live NFL RedZone','','')
+        rows=redzone({'skysportsmix.uk':[event,event]},0)
+        self.assertEqual(len(rows),3)
+        self.assertEqual(rows[1][:2],event[:2])
+        self.assertEqual(sum(r[1]-r[0] for r in rows),7*86400+10800)
+    def test_ambiguous_and_replay(self):
+        from local_ext import redzone
+        for feed in ([],[(0,25200,'NFL RedZone Replay')],[(0,25200,'Live NFL RedZone'),(300,25500,'Live NFL Redzone')]):
+            self.assertEqual(len(redzone({'skysportsmix.uk':feed},0)),1)
 if __name__=='__main__':unittest.main()

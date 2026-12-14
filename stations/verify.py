@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from refresh import C, M, SLOTS, parse
+from local_ext import RED
 from event_slots import valid_slot_title
 
 status = json.loads(Path('status.json').read_text())
@@ -33,10 +34,12 @@ with gzip.open('guide.xml.gz') as data:
             row.clear()
 good = {k for k, sec in seconds.items() if k in M and sec >= 38880}
 assert set(SLOTS) <= ids and all(seconds[k] == 43200 for k in SLOTS)
+assert RED in ids and seconds[RED] == 43200
 assert len(good) == status['counts']['12'] >= 1020
 assert {'nhl.us', 'msg.us', 'espn.us', 'nflnetwork.us', 'nbatv.us', 'mlbnetwork.us'} <= good
 print(f'{count} programmes, {len(good)} IDs with at least 90% airtime in 12 hours')
 from refresh import unsafe
+from local_ext import RED
 with gzip.open('guide.xml.gz') as data:
     for _, row in ET.iterparse(data):
         assert row.tag in {'tv','channel','display-name','programme','title'}
@@ -44,3 +47,4 @@ with gzip.open('guide.xml.gz') as data:
         assert set(row.attrib) <= {'id','channel','start','stop'}
         assert all(not unsafe.search(v) for v in row.attrib.values())
         row.clear()
+
