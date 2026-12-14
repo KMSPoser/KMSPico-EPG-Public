@@ -1,8 +1,10 @@
 """Use named stations only, and keep event coverage separate from station counts."""
 import re
 
-CALLS = 'KCAL KCBS WRC WCSH KGW KSTW WUCW WHYY KAET KICU WCWG KUNS KVPT WMPB KOPB WPKD'.split()
+CALLS = 'KCAL KCBS WRC WCSH KGW KSTW WUCW WHYY KAET KICU WCWG KUNS KVPT WMPB KOPB WPKD KBSI KXMC WEAU'.split()
 LOCAL = {call.lower()+'.local.us': [['US_LOCALS1',call+'-DT.us_locals1']] for call in CALLS}
+for station in ('KRQE','WNKY','WPTA','KION','KYMA'):
+    LOCAL[station.lower()+'.dt2.local.us'] = [['US_LOCALS1',station+'-DT2.us_locals1']]
 RED = 'nflredzone.event.us'
 def redzone(chosen, now):
     # Use the explicit programme title as schedule evidence, never copy
