@@ -64,18 +64,39 @@ def match(title,start,games):
             hits.add((a,name,final))
     return next(iter(hits)) if len(hits)==1 else None
 
+def event_inputs(path, parse, now):
+    """Fail closed on event inputs, without blocking regular station refresh."""
+    try:
+        if not path.is_file() or abs(path.stat().st_mtime - now) > 21600:
+            return {}, {}, "event_source_missing_or_stale"
+        found = assignments(path, parse)
+        if len(found) < 100:
+            return {}, {}, "event_source_incomplete"
+        return found, schedule(now), "source_listed_only"
+    except (OSError, ET.ParseError, ValueError, KeyError, TypeError, OverflowError):
+        return {}, {}, "event_source_unavailable"
+
+
+def valid_slot_title(key, title):
+    """The public feed has no playback or video-identity evidence."""
+    label = SLOTS[key]
+    if title == label + " - No confirmed event":
+        return True
+    league = label.split()[0]
+    if league not in {"NFL", "NHL", "NBA", "MLB", "WNBA", "MLS"}:
+        return False
+    return bool(re.fullmatch(
+        r"Unverified feed \| (?:Next [A-Za-z]{3} \d{2}:\d{2} [AP]M ET \| )?"
+        + re.escape(league) + r" - \S.*", title))
+
+
 def build_slots(now,found,games):
     result={}
     for k,label in SLOTS.items():
         league=label.split()[0]
-        source=k
-        # Two legacy NBA banks shared all eight scheduled matchups in the Nov 9 snapshot.
-        tentative=False
-        if k not in found and 4718<=int(k[6:])<=4731:
-            source='dummy-'+str(int(k[6:])+14)
-            tentative=True
+        # Exact numeric source assignment only; never infer a mirror from history.
         slots=set()
-        for a,b,t in found.get(source,()):
+        for a,b,t in found.get(k,()):
             if not t.endswith('(Live)') or not 3600<=b-a<=21600:continue
             hit=match(t,a,games.get(league,()))
             if not hit:continue
@@ -83,7 +104,7 @@ def build_slots(now,found,games):
             stop=start+b-a
             if final:stop=min(stop,now)
             if stop<=now-86400 or start>=now+172800 or stop<=start:continue
-            title=('Possible alternate - ' if tentative else '')+league+' - '+name
+            title=league+' - '+name
             slots.add((start,stop,title))
         rows=[]
         def add(a,b,title):
@@ -93,8 +114,8 @@ def build_slots(now,found,games):
             if any(l<b and r>a and (l,r,n)!=(a,b,title) for l,r,n in slots):continue
             if b<=cursor:continue
             stamp=dt.datetime.fromtimestamp(a,ET_ZONE).strftime('%a %I:%M %p ET')
-            add(cursor,a,'Next '+stamp+' | '+title)
-            add(a,b,title)
+            add(cursor,a,'Unverified feed | Next '+stamp+' | '+title)
+            add(a,b,'Unverified feed | '+title)
             cursor=b
         add(cursor,now+24*3600,label+' - No confirmed event')
         result[k]=rows
