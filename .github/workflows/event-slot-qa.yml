@@ -1,7 +1,7 @@
 name: Offline event slot QA
 on:
   push:
-    branches: [fix/event-slot-evidence-20261213, fix/regional-sports-matchup-20261213]
+    branches: [fix/event-slot-evidence-20261213, fix/regional-sports-matchup-20261213, fix/event-window-integrity-20261214]
   workflow_dispatch:
 permissions:
   contents: read
