@@ -21,6 +21,7 @@ jobs:
           CRON: ${{ github.event.schedule }}
         run: |
           set -eu
+          python3 stations/test_sports.py
           if [ "$CRON" = '37 3,9,15,21 * * *' ] && git fetch --depth=1 origin refs/heads/timetable; then
             git show FETCH_HEAD:guide.xml.gz > stations/prior.gz
             python3 stations/refresh.py --sports

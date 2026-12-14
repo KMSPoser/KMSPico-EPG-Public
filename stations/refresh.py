@@ -58,7 +58,7 @@ def extract(f, now):
                 try:
                     a, b = (parse(x.get('start')), parse(x.get('stop')))
                     title = (x.findtext('title') or '').strip()
-                    if 0 < len(title) <= 160 and not unsafe.search(title) and now - 10800 < b and a < now + 129600 and (0 < b - a <= 86400) and (title.lower() not in ('', 'no information', 'no data', 'tba', 'off air', 'to be announced', 'no program information')):
+                    if 0 < len(title) <= 160 and not unsafe.search(title) and now - 10800 < b and a < now + 345600 and (0 < b - a <= 86400) and (title.lower() not in ('', 'no information', 'no data', 'tba', 'off air', 'to be announced', 'no program information')):
                         data[i].append((a, b, title, x.findtext('sub-title') or '', x.findtext('desc') or ''))
                 except (TypeError, ValueError):
                     pass
@@ -97,7 +97,7 @@ def build(now):
                 rows = list(rows)
                 used = []
                 for other, source, ident in candidates:
-                    if source == f:
+                    if (source, ident) == (f, i):
                         continue
                     for record in other:
                         j = bisect.bisect_left(rows, record)
@@ -111,6 +111,13 @@ def build(now):
 
 def write(chosen, now, events):
     from sports import enrich
+    if '--sports' in sys.argv and Path('prior.gz').exists():
+        # Rebuild the channel from unmodified slots, so a moved game can be removed.
+        fetch_feed('US2')
+        fresh = clean(extract('US2', now).get('NHL.Network.HD.us2', []))
+        if score(fresh, now, 12) < .9:
+            raise ValueError('NHL Network schedule unavailable')
+        chosen['nhl.us'] = fresh
     events = enrich(chosen, now, download)
     counts = {h: sum((score(r, now, h) >= 0.9 for r in chosen.values())) for h in (12, 24, 72, 168)}
     missing = [k for k in C if score(chosen.get(k, []), now, 12) < 0.9]

@@ -1,0 +1,29 @@
+import unittest
+from sports import correct_nhln
+
+class Hockey(unittest.TestCase):
+    start=50000
+    name='Devils at Bruins'
+    def apply(self,rows,extra=()):
+        items=[(self.start+a,self.start+b,t,'','') for a,b,t in rows]
+        games=[('NHL',self.start,'NHLN',self.name),*extra]
+        output,edits=correct_nhln(items,games,self.start-60,self.start+86400)
+        self.assertTrue(all(a[1]<=b[0] for a,b in zip(output,output[1:])))
+        return [(a-self.start,b-self.start,t) for a,b,t,*_ in output]
+    def test_recap(self):
+        self.assertEqual(self.apply([(-600,12000,'4 Nations Face-Off Recap')]),[(-600,0,'4 Nations Face-Off Recap'),(0,9000,'Live: NHL - Devils at Bruins'),(9000,12000,'4 Nations Face-Off Recap')])
+    def test_published_duration(self):
+        self.assertEqual(self.apply([(-300,10800,'Live: NHL Hockey')])[0][:2],(-300,10800))
+    def test_gap(self):
+        self.assertEqual(self.apply([])[0][2],'Live: NHL - Devils at Bruins')
+    def test_conflict(self):
+        self.assertEqual(self.apply([],[('NHL',50000,'NHLN','Other game')]),[])
+    def test_next_game(self):
+        self.assertEqual(self.apply([],[('NHL',57200,'NHLN','Other game')])[0][1],7200)
+    def test_regional(self):
+        self.assertEqual(correct_nhln([], [('NHL',50000,'MSG',self.name)],49900,60000),([],[]))
+    def test_postgame(self):
+        self.assertEqual(self.apply([(8000,10000,'Live: Postgame')])[0][1],8000)
+    def test_past(self):
+        self.assertEqual(correct_nhln([], [('NHL',50000,'NHLN',self.name)],70000,80000),([],[]))
+if __name__=='__main__':unittest.main()

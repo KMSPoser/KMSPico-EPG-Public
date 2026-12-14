@@ -1,5 +1,46 @@
 import json, datetime as dt, collections, concurrent.futures, time
 
+def correct_nhln(rows, fixtures, now, horizon):
+    """Use U.S. national NHLN assignments only. Return rows and corrections."""
+    by_start = collections.defaultdict(set)
+    for league, start, network, name in fixtures:
+        if league == 'NHL' and network == 'NHLN':
+            by_start[start].add(name)
+    edits = []
+    starts = sorted(by_start)
+    for idx, start in enumerate(starts):
+        if len(by_start[start]) != 1 or not now-10800 <= start < horizon:
+            continue
+        name = next(iter(by_start[start]))
+        following = starts[idx+1] if idx+1 < len(starts) else float('inf')
+        slots = [(a,b) for a,b,title,*_ in rows
+                 if abs(a-start) <= 1800 and 5400 <= b-a <= 14400 and a <= start < b
+                 and 'live' in title.lower() and 'nhl' in title.lower()
+                 and not any(w in title.lower() for w in ('pregame','pre-game','recap','highlights','postgame','tonight'))]
+        if len(slots) == 1:
+            a,b = slots[0]
+            b = min(b, following)
+        else:
+            a,b = start,min(start+9000,following)
+            for l,r,title,*_ in rows:
+                if start < l < b and any(w in title.lower() for w in ('live:', 'postgame','post-game','pregame','pre-game')):
+                    b=l
+        if b-a < 3600:
+            continue
+        fixed = []
+        for l,r,title,sub,desc in rows:
+            if r <= a or l >= b:
+                fixed.append((l,r,title,sub,desc))
+                continue
+            if l < a:
+                fixed.append((l,a,title,sub,desc))
+            if r > b:
+                fixed.append((b,r,title,sub,desc))
+        fixed.append((a,b,'Live: NHL - '+name,'',''))
+        rows = sorted(fixed)
+        edits.append(['nhl.us',a,b,name])
+    return rows, edits
+
 def enrich(chosen, now, download):
     day = dt.datetime.fromtimestamp(now - 36000, dt.timezone.utc).date()
     events = []
@@ -14,15 +55,18 @@ def enrich(chosen, now, download):
     def fixture(s):
         return int(dt.datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp())
     try:
-        for d in read('nhl.json', 'https://api-web.nhle.com/v1/schedule/' + str(day)).get('gameWeek', []):
+        week = read('nhl.json', 'https://api-web.nhle.com/v1/schedule/' + str(day)).get('gameWeek', [])
+        if not any(d.get('date') == str(day) for d in week):
+            raise ValueError('Missing requested NHL schedule day')
+        for d in week:
             for g in d['games']:
-                if g.get('gameScheduleState') != 'OK':
+                if g.get('gameScheduleState') != 'OK' or g.get('gameState') not in {'FUT','PRE','LIVE','CRIT'}:
                     continue
                 for x in g['tvBroadcasts']:
-                    if x['countryCode'] == 'US':
+                    if x['countryCode'] == 'US' and (x['network'] != 'NHLN' or x.get('market') == 'N'):
                         games.append(('NHL', fixture(g['startTimeUTC']), x['network'], ' at '.join((g[k + 'Team']['commonName']['default'] for k in ['away', 'home']))))
     except Exception as e:
-        print('NHL', type(e).__name__)
+        raise RuntimeError('NHL schedule check unavailable; retain previous guide') from e
 
     def get(task):
         league, path, date = task
@@ -39,7 +83,12 @@ def enrich(chosen, now, download):
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         list(pool.map(get, [(l, p, (day + dt.timedelta(days=i)).strftime('%Y%m%d')) for l, p in [('NFL', 'football/nfl'), ('NBA', 'basketball/nba'), ('MLB', 'baseball/mlb')] for i in range(5)]))
     nets = {'NHLN': ['nhl.us'], 'MSG': ['msg.us'], 'ESPN': ['espn.us'], 'ESPN2': ['espn2.us'], 'TNT': ['tnt.us'], 'NBA TV': ['nbatv.us'], 'MLB Network': ['mlbnetwork.us'], 'NFL Network': ['nflnetwork.us'], 'FS1': ['fs1.us'], 'NBC': ['nbcwnbcnycny.us', 'nbcwcauphiladelphiapa.us'], 'ABC': ['abcwabcnycny.us', 'abcwpviphiladelphiapa.us'], 'CBS': ['cbswcbsnycny.us', 'cbskywphiladelphiapa.us'], 'Fox': ['foxwnywnycny.us', 'foxphiladelphia.us']}
+    if 'nhl.us' in chosen:
+        chosen['nhl.us'], edits = correct_nhln(chosen['nhl.us'], games, now, now+96*3600)
+        events.extend(edits)
     for league, t, n, name in sorted(set(games)):
+        if n == 'NHLN':
+            continue
         for k in nets.get(n, []):
             rows = chosen.get(k, [])
             for j, (a, b, title, sub, desc) in enumerate(rows):
