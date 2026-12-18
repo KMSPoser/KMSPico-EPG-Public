@@ -4,7 +4,7 @@ from pathlib import Path
 from functools import lru_cache
 os.chdir(Path(__file__).resolve().parent)
 from event_slots import SLOTS, event_inputs, build_slots
-M = json.load(open('aliases.json'))
+M = json.loads(Path('aliases.json').read_text())
 from local_ext import LOCAL, RED, redzone
 M.update(LOCAL)
 C = {k:k for k in M} | SLOTS | {RED: 'NFL RedZone'}
@@ -111,6 +111,31 @@ def build(now):
                 src[k] = [f, i, used]
     write(chosen, now, [])
 
+def detail(value, limit):
+    # Only plain text belongs in a public programme listing.
+    text = ' '.join((value or '').split())
+    if (not text or unsafe.search(text) or
+            re.search(r'<[^>]+>|(?:https?|ftp):|(?:password|username|api[_ -]?key|token)\s*[:=]|\b[\w-]+\.(?:com|net|org|tv|io)\b', text, re.I)
+            or text.casefold() in {'n/a','tba','no data','no description','no information','no description available'}):
+        return ''
+    return text if len(text)<=limit else text[:limit-1].rstrip()+'…'
+
+def programme_fields(title, subtitle, summary):
+    yield 'title', title
+    sub = detail(subtitle, 180)
+    desc = detail(summary, 1200)
+    if sub and sub.casefold() != title.casefold():
+        yield 'sub-title', sub
+        # Some clients only show the title and description.
+        if sub.casefold() not in title.casefold() and not desc.casefold().startswith(sub.casefold()):
+            desc = detail(sub + (' — '+desc if desc else ''), 1200)
+    if desc and desc.casefold() != title.casefold():
+        yield 'desc', desc
+
+def prior_row(x):
+    return (parse(x.get('start')), parse(x.get('stop')), x.findtext('title'),
+            x.findtext('sub-title') or '', x.findtext('desc') or '')
+
 def write(chosen, now, events):
     from sports import enrich
     if '--sports' in sys.argv and Path('prior.gz').exists():
@@ -151,7 +176,7 @@ def write(chosen, now, events):
         for k in sorted(chosen):
             for a, b, t, u, d in chosen[k]:
                 x = E.Element('programme', channel=k, start=stamp(a), stop=stamp(b))
-                for tag, val in [('title', t)]:
+                for tag, val in programme_fields(t, u, d):
                     if val:
                         E.SubElement(x, tag).text = val
                 g.write(E.tostring(x, encoding='utf8', xml_declaration=False) + b'\n')
@@ -169,7 +194,7 @@ if __name__ == '__main__':
         with gzip.open('prior.gz') as fp:
             for _,x in E.iterparse(fp):
                 if x.tag == 'programme' and x.get('channel') in M:
-                    chosen[x.get('channel')].append((parse(x.get('start')),parse(x.get('stop')),x.findtext('title'),'',''))
+                    chosen[x.get('channel')].append(prior_row(x))
                     x.clear()
         if sum(score(r, now, 12)>=.9 for r in chosen.values())>=1020:
             write(chosen,now,[])
@@ -177,4 +202,5 @@ if __name__ == '__main__':
             build(now)
     else:
         build(now)
+
 

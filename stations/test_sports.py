@@ -188,4 +188,23 @@ class RedZoneTests(unittest.TestCase):
         from local_ext import redzone
         for feed in ([],[(0,25200,'NFL RedZone Replay')],[(0,25200,'Live NFL RedZone'),(300,25500,'Live NFL Redzone')]):
             self.assertEqual(len(redzone({'skysportsmix.uk':feed},0)),1)
+class ProgrammeMetadata(unittest.TestCase):
+    def test_round_trip(self):
+        from refresh import programme_fields, prior_row, E, stamp
+        node=E.Element('programme',start=stamp(0),stop=stamp(3600))
+        fields=dict(programme_fields('30 for 30','A & B','A basketball story.'))
+        self.assertEqual(fields['desc'],'A & B — A basketball story.')
+        for k,v in fields.items():
+            E.SubElement(node,k).text=v
+        row=prior_row(E.fromstring(E.tostring(node)))
+        self.assertEqual(dict(programme_fields(*row[2:])),fields)
+    def test_unsafe_details_omitted(self):
+        from refresh import programme_fields
+        for x in ('https://example.org/a','token = secret','<a>abc</a>','test@example.org','No description available'):
+            self.assertEqual(dict(programme_fields('News',x,x)),{'title':'News'})
+    def test_subtitle_fallback(self):
+        from refresh import programme_fields
+        self.assertEqual(dict(programme_fields('Series','Episode',''))['desc'],'Episode')
+        self.assertNotIn('desc',dict(programme_fields('News','','')))
+
 if __name__=='__main__':unittest.main()

@@ -42,9 +42,12 @@ from refresh import unsafe
 from local_ext import RED
 with gzip.open('guide.xml.gz') as data:
     for _, row in ET.iterparse(data):
-        assert row.tag in {'tv','channel','display-name','programme','title'}
+        assert row.tag in {'tv','channel','display-name','programme','title','sub-title','desc'}
+        if row.tag in ('sub-title','desc'):
+            assert row.text and len(row.text) <= (180 if row.tag=='sub-title' else 1383)
         assert not unsafe.search(row.text or '')
         assert set(row.attrib) <= {'id','channel','start','stop'}
         assert all(not unsafe.search(v) for v in row.attrib.values())
         row.clear()
+
 
