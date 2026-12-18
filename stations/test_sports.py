@@ -9,13 +9,30 @@ import time
 
 class Events(unittest.TestCase):
     def test_separate_pass_numbering(self):
-        from event_slots import align_nfl
-        t=1797297300
-        row=(t,t+13500,'Steelers at Jaguars (Live)')
-        data={'dummy-4861':[row], 'other':[row]}
-        self.assertEqual(set(align_nfl(data,t)),{'dummy-37542','dummy-4833','other'})
-        self.assertEqual(align_nfl(data,t+86400),{'other':[row]})
-        self.assertFalse(align_nfl({'dummy-4861':[(t,t+13500,'Steelers at Bills (Live)')]},t))
+        from event_slots import catalog_assignments
+        data={'dummy-4861':[(1,2,'Wrong (Live)')],'dummy-4734':[1],'other':[2]}
+        snapshot={'as_of':100000,'available':['NFL Event 03'],'nfl':{'NFL Event 03':['Bills','Bears']}}
+        games={'NFL':[(101000,'Buffalo Bills at Chicago Bears',False)]}
+        got=catalog_assignments(data,games,100000,snapshot)
+        self.assertEqual(set(got),{'dummy-4835','other'})
+        self.assertIn('Bills',build_slots(100000,got,games)['dummy-4835'][1][2])
+        self.assertEqual(catalog_assignments(data,games,400000,snapshot),{'other':[2]})
+        games['NFL'].append((102000,'Buffalo Bills at Chicago Bears',False))
+        self.assertEqual(catalog_assignments(data,games,100000,snapshot),{'other':[2]})
+        games['NFL']=[(101000,'Buffalo Bills at Chicago Bears',True)]
+        self.assertEqual(catalog_assignments(data,games,100000,snapshot),{'other':[2]})
+
+    def test_description_matchups(self):
+        from sports import description_matchups
+        source=(10000,19000,'Live: NHL Hockey','','The Mammoth host the Hurricanes.')
+        rows={'cw8kpax.us':[source]}
+        fixture=(10000,'Hurricanes at Mammoth')
+        self.assertEqual(len(description_matchups(rows,{'NHL':[fixture]})),1)
+        self.assertEqual(rows['cw8kpax.us'][0][2],'Live: NHL - Hurricanes at Mammoth')
+        self.assertEqual(rows['cw8kpax.us'][0][-1],source[-1])
+        self.assertFalse(description_matchups(rows,{'NHL':[fixture]}))
+        for games in ([],[(14000,fixture[1])],[(10000,'Kings at Mammoth')],[fixture,(10000,'Mammoth at Hurricanes')]):
+            self.assertFalse(description_matchups({'cw':[source]}, {'NHL':games}))
 
     def test_monday(self):
         kickoff=1797297300

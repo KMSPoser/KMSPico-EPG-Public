@@ -1,0 +1,127 @@
+{
+  "as_of": 1797225030,
+  "available": [
+    "MLB Event 01",
+    "MLB Event 02",
+    "MLB Event 03",
+    "MLB Event 04",
+    "MLB Event 05",
+    "MLB Event 06",
+    "MLB Event 07",
+    "MLB Event 08",
+    "MLB Event 09",
+    "MLB Event 10",
+    "MLB Event 11",
+    "MLB Event 12",
+    "MLB Event 13",
+    "MLB Event 14",
+    "MLB Event 15",
+    "MLB Event 16",
+    "MLB Event 17",
+    "MLS Event 01",
+    "MLS Event 02",
+    "MLS Event 03",
+    "MLS Event 04",
+    "MLS Event 05",
+    "MLS Event 06",
+    "MLS Event 07",
+    "MLS Event 08",
+    "MLS Event 09",
+    "MLS Event 10",
+    "MLS Event 11",
+    "MLS Event 12",
+    "MLS Event 13",
+    "MLS Event 14",
+    "MLS Event 15",
+    "MLS Event 16",
+    "MLS Event 17",
+    "MLS Event 18",
+    "MLS Event 19",
+    "NFL Event 01",
+    "NFL Event 02",
+    "NFL Event 03",
+    "NFL Event 04",
+    "NFL Event 05",
+    "NFL Event 06",
+    "NFL Event 07",
+    "NFL Event 08",
+    "NFL Event 09",
+    "NFL Event 10",
+    "NFL Event 11",
+    "NFL Event 12",
+    "NFL Event 13",
+    "NFL Event 15",
+    "NFL Event 16",
+    "NHL Event 01",
+    "NHL Event 02",
+    "NHL Event 03",
+    "NHL Event 04",
+    "NHL Event 05",
+    "NHL Event 06",
+    "NHL Event 07",
+    "NHL Event 08",
+    "NHL Event 09",
+    "NHL Event 10",
+    "NHL Event 11",
+    "NHL Event 12",
+    "NHL Event 13",
+    "NHL Event 14",
+    "NHL Event 15",
+    "WNBA Event 01",
+    "WNBA Event 02"
+  ],
+  "nfl": {
+    "NFL Event 01": [
+      "Jaguars",
+      "Steelers"
+    ],
+    "NFL Event 02": [
+      "Jaguars",
+      "Steelers"
+    ],
+    "NFL Event 03": [
+      "Browns",
+      "Falcons"
+    ],
+    "NFL Event 04": [
+      "Lions",
+      "Titans"
+    ],
+    "NFL Event 05": [
+      "Bears",
+      "Dolphins"
+    ],
+    "NFL Event 06": [
+      "Broncos",
+      "Jets"
+    ],
+    "NFL Event 07": [
+      "Colts",
+      "Eagles"
+    ],
+    "NFL Event 08": [
+      "Commanders",
+      "Texans"
+    ],
+    "NFL Event 09": [
+      "Bengals",
+      "Chiefs"
+    ],
+    "NFL Event 10": [
+      "Chargers",
+      "Raiders"
+    ],
+    "NFL Event 11": [
+      "Giants",
+      "Seahawks"
+    ],
+    "NFL Event 12": [
+      "49ers",
+      "Rams"
+    ],
+    "NFL Event 13": [
+      "Bills",
+      "Packers"
+    ]
+  }
+}

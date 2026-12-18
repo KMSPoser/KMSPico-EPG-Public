@@ -99,10 +99,42 @@ def choose_matchup(league, kickoff, row, names, regional):
     # Never replace an already specific conflicting title on weaker evidence.
     return match if generic or local_match(names, title) == match else None
 
+def description_matchups(chosen, fixtures):
+    """Both clubs and a unique nearby fixture are required, even for affiliates."""
+    edits=[]
+    by_title={'live: nfl football':'NFL','live: nba basketball':'NBA','live: nhl hockey':'NHL'}
+    for key,rows in chosen.items():
+        for j,row in enumerate(rows):
+            a,b,title,sub,desc=row
+            league=by_title.get(title.strip().casefold())
+            if not league or NON_GAME.search(sub):
+                continue
+            text=' '.join((sub,desc)).strip()
+            if not text:
+                continue
+            candidates=set()
+            for start,name in fixtures.get(league,()):
+                if not eligible_game_slot(league,start,row):
+                    continue
+                parts=name.split(' at ')
+                if len(parts)!=2 or not all(p.strip() for p in parts):
+                    continue
+                words=[p.split()[-1] for p in parts]
+                if len(set(words))<2:
+                    continue
+                if all(re.search(r'\b'+re.escape(w)+r'\b',text,re.I) for w in words):
+                    candidates.add(name)
+            if len(candidates)==1:
+                name=candidates.pop()
+                rows[j]=(a,b,'Live: '+league+' - '+name,sub,desc)
+                edits.append([key,a,b,name])
+    return edits
+
 def enrich(chosen, now, download):
     day = dt.datetime.fromtimestamp(now - 36000, dt.timezone.utc).date()
     events = []
     games = []
+    fixtures = {l:set() for l in ("NBA","NHL","NFL")}
 
     def read(name, url):
         p = download(name, url)
@@ -120,6 +152,7 @@ def enrich(chosen, now, download):
             for g in d['games']:
                 if g.get('gameScheduleState') != 'OK' or g.get('gameState') not in {'FUT','PRE','LIVE','CRIT'}:
                     continue
+                fixtures['NHL'].add((fixture(g['startTimeUTC']), ' at '.join(g[k+'Team']['commonName']['default'] for k in ['away','home'])))
                 for x in g['tvBroadcasts']:
                     if x['countryCode'] == 'US' and (x['network'] != 'NHLN' or x.get('market') == 'N'):
                         games.append(('NHL', fixture(g['startTimeUTC']), x['network'], ' at '.join((g[k + 'Team']['commonName']['default'] for k in ['away', 'home']))))
@@ -133,6 +166,8 @@ def enrich(chosen, now, download):
             for g in read(league + date + '.json', url).get('events', []):
                 if g['status']['type']['name'] in ('STATUS_POSTPONED', 'STATUS_CANCELED', 'STATUS_SUSPENDED'):
                     continue
+                if league in fixtures and g['status']['type']['name'] in ('STATUS_SCHEDULED','STATUS_IN_PROGRESS','STATUS_HALFTIME','STATUS_END_PERIOD'):
+                    fixtures[league].add((fixture(g['date']),g['name']))
                 for b in g['competitions'][0]['broadcasts']:
                     for n in b['names']:
                         games.append((league, fixture(g['date']), n, g['name']))
@@ -151,6 +186,7 @@ def enrich(chosen, now, download):
     if 'nhl.us' in chosen:
         chosen['nhl.us'], edits = correct_nhln(chosen['nhl.us'], games, now, now+96*3600)
         events.extend(edits)
+    events.extend(description_matchups(chosen,fixtures))
     for league, t, n, name in sorted(set(games)):
         network = n.strip().casefold()
         if network == 'nhln':
@@ -168,3 +204,4 @@ def enrich(chosen, now, download):
                     rows[j] = (a, b, replacement, sub, desc)
                     events.append([k, a, b, name])
     return events
+

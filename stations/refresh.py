@@ -159,6 +159,13 @@ def write(chosen, now, events):
     if '--sports' in sys.argv:
         fetch_feed('live')
     found, games, event_status = event_inputs(Path('live.gz'), parse, now)
+    from event_slots import checked_assignments, schedule
+    if not games:
+        try:
+            games = schedule(now)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            games = {}
+    found = checked_assignments(found, games, now)
     slots = build_slots(now, found, games)
     report['event_status'] = event_status
     report['event_source_ids'] = len(found)

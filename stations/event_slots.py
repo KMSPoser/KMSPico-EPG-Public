@@ -72,22 +72,45 @@ def match(title,start,games,league=None):
             hits.add((a,name,final))
     return next(iter(hits)) if len(hits)==1 else None
 
-def align_nfl(found, now):
-    """Game Pass numbering is independent of generic NFL event numbering."""
-    nfl = {label: k for k,label in SLOTS.items() if label.startswith('NFL Event ')}
-    result = {k:v for k,v in found.items() if k not in nfl.values()}
-    # Dated listing from Dec 14. Only reuse the event window if the
-    # fixture, both teams and time agree. No recurring slot assumption.
-    kickoff = 1797297300
-    if kickoff-HORIZON <= now < kickoff+6*3600:
-        for k in nfl.values():
-            for a,b,title in found.get(k,()):
-                if (abs(a-kickoff)<=3600 and title.endswith('(Live)')
-                        and re.search(r'\bSteelers\b',title,re.I)
-                        and re.search(r'\bJaguars\b',title,re.I)):
-                    for n in (1,2):
-                        result.setdefault(nfl[f'NFL Event {n:02}'],set()).add((a,b,title))
+def catalog_assignments(found, games, now, snapshot):
+    """Whitelist by playlist label. Game Pass uses its own numbering."""
+    available=set(snapshot['available'])
+    as_of=int(snapshot['as_of'])
+    result={}
+    for key,rows in found.items():
+        label=SLOTS.get(key,'')
+        if label.startswith('NFL Event '):
+            continue
+        if label.split(' ')[0] in ('NBA','WNBA','MLB','NHL','MLS') and label not in available:
+            continue
+        result[key]=rows
+    if not 0 <= now-as_of <= 72*3600:
+        return result
+    for key,label in SLOTS.items():
+        if not label.startswith('NFL Event ') or label not in available or label=='NFL Event 14':
+            continue
+        pair=snapshot['nfl'].get(label)
+        if not isinstance(pair,list) or len(pair)!=2 or len(set(pair))!=2:
+            continue
+        matches=set()
+        for start,name,final in games.get('NFL',()):
+            sides=name.split(' at ')
+            if len(sides)!=2 or final or not as_of-4*3600<=start<=as_of+72*3600:
+                continue
+            if sorted(side.split()[-1] for side in sides)==sorted(pair):
+                matches.add((start,name))
+        if len(matches)==1:
+            start,name=next(iter(matches))
+            # Estimated four-hour slot. Official final status removes it earlier.
+            result[key]={(start,start+4*3600,name+' (Live)')}
     return result
+
+def checked_assignments(found, games, now):
+    try:
+        data=json.loads((ROOT/'catalog_slots.json').read_bytes())
+        return catalog_assignments(found,games,now,data)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        return {}
 
 def event_inputs(path, parse, now):
     """Fail closed on event inputs, without blocking regular station refresh."""
@@ -97,7 +120,7 @@ def event_inputs(path, parse, now):
         found = assignments(path, parse)
         if len(found) < 100:
             return {}, {}, "event_source_incomplete"
-        return align_nfl(found, now), schedule(now), "source_listed_only"
+        return found, schedule(now), "source_listed_only"
     except (OSError, ET.ParseError, ValueError, KeyError, TypeError, OverflowError):
         return {}, {}, "event_source_unavailable"
 
