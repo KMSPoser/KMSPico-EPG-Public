@@ -78,6 +78,38 @@ def clean(rows):
 def score(rows, now, hours):
     return sum((max(0, min(b, now + hours * 3600) - max(a, now)) for a, b, *_ in rows)) / (hours * 3600)
 
+def restore_gaps(chosen, now, path):
+    import bisect
+    if not path.exists():
+        return
+    saved = collections.defaultdict(list)
+    try:
+        with gzip.open(path) as fp:
+            for _, x in E.iterparse(fp):
+                if x.tag != 'programme':
+                    continue
+                key = x.get('channel')
+                if key in M and key not in SLOTS and key != RED:
+                    row = prior_row(x)
+                    if (row[1] > now and 0 < row[1]-row[0] <= 86400
+                            and row[0] < now + 48*3600 and row[2]
+                            and not unsafe.search(row[2])):
+                        saved[key].append(row)
+                x.clear()
+    except (OSError, EOFError, E.ParseError, ValueError, TypeError):
+        print('Invalid previous guide; using fresh listings only')
+        return
+    restored = 0
+    for key, candidates in saved.items():
+        rows = chosen.setdefault(key, [])
+        for row in candidates:
+            j = bisect.bisect_left(rows, row)
+            if ((not j or rows[j-1][1] <= row[0]) and
+                    (j == len(rows) or rows[j][0] >= row[1])):
+                rows.insert(j, row)
+                restored += 1
+    print('Retained programmes:', restored)
+
 def build(now):
     feeds = {}
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
@@ -93,7 +125,7 @@ def build(now):
     for k, opts in M.items():
         candidates = [(clean(feeds[f].get(i, [])), f, i) for f, i in opts]
         if candidates:
-            rows, f, i = max(candidates, key=lambda x: (score(x[0], now, 12) >= 0.9, score(x[0], now, 12)))
+            rows, f, i = max(candidates, key=lambda x: (score(x[0], now, 12) >= 0.9, score(x[0], now, 12), score(x[0], now, 48)))
             if rows:
                 import bisect
                 rows = list(rows)
@@ -109,6 +141,7 @@ def build(now):
                                 used.append(source)
                 chosen[k] = rows
                 src[k] = [f, i, used]
+    restore_gaps(chosen, now, Path('prior.gz'))
     write(chosen, now, [])
 
 def detail(value, limit):
@@ -146,10 +179,15 @@ def write(chosen, now, events):
             raise ValueError('NHL Network schedule unavailable')
         chosen['nhl.us'] = fresh
     events = enrich(chosen, now, download)
-    counts = {h: sum((score(r, now, h) >= 0.9 for r in chosen.values())) for h in (12, 24, 72, 168)}
+    counts = {h: sum((score(r, now, h) >= 0.9 for r in chosen.values())) for h in (12, 24, 48, 72, 168)}
     missing = [k for k in M if score(chosen.get(k, []), now, 12) < 0.9]
     print(counts, 'missing', len(missing), 'sports', len(events), flush=True)
-    report = dict(updated=now, counts=counts, missing=missing, events=events)
+    short48 = [k for k in M if score(chosen.get(k, []), now, 48) < 1]
+    print('Stations below 48 full hours:', len(short48))
+    for key in ('abcwabcnycny.us', 'cbswcbsnycny.us', 'foxwnywnycny.us'):
+        if key in short48:
+            print('::warning::Incomplete 48-hour coverage for', key)
+    report = dict(short48=short48, updated=now, counts=counts, missing=missing, events=events)
     Path('attempt.json').write_text(json.dumps(report, indent=1))
     old = Path('status.json')
     if not all((score(chosen.get(k, []), now, 12) >= 0.9 for k in ['nhl.us', 'msg.us', 'espn.us', 'nflnetwork.us', 'nbatv.us', 'mlbnetwork.us'])):
