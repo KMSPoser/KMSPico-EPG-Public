@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths: ['.github/workflows/stations.yml', 'stations/**']
   schedule:
+    # Midnight Eastern in winter, 1 AM in summer; 04 UTC covers summer midnight.
+    - cron: '0 4,5 * * *'
     - cron: '37 */6 * * *'
     - cron: '37 3,9,15,21 * * *'
 permissions:
@@ -22,8 +24,10 @@ jobs:
         run: |
           set -eu
           python3 stations/test_sports.py
-          if [ "$CRON" = '37 3,9,15,21 * * *' ] && git fetch --depth=1 origin refs/heads/timetable; then
+          if git fetch --depth=1 origin refs/heads/timetable; then
             git show FETCH_HEAD:guide.xml.gz > stations/prior.gz
+          fi
+          if [ "$CRON" = '37 3,9,15,21 * * *' ] && [ -s stations/prior.gz ]; then
             python3 stations/refresh.py --sports
           else
             python3 stations/refresh.py
