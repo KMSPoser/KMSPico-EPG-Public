@@ -1,14 +1,22 @@
 # KMSPico supplemental EPG (public)
 
 This is the public, credential-free companion to the private `KMSPico-EPG` project.
-It publishes an XMLTV feed for **individually verified, permitted** programme
-entries. It intentionally does **not** copy or redistribute the third-party
-`epg41.xml.gz` guide, and it contains no IPTV credentials, stream URLs, or
-private playlist catalog.
+It contains no IPTV credentials, stream URLs, or private playlist catalog. It
+publishes two separate XMLTV feeds:
+
+| Feed | Location | Contents |
+|---|---|---|
+| Station timetable | `guide.xml.gz` on the `timetable` branch | Listings **copied from third-party guides**: EPGShare country files and Ferteque's `epg41.xml.gz`. Includes titles, episode names and descriptions, with NHL and ESPN fixtures used to label games. |
+| Verified supplement | `docs/guide.xml` | Only entries checked individually by the operator, plus optional TVmaze listings. Currently empty. |
+
+The timetable listings belong to their original sources, and this project does
+not grant any rights to them. See [stations/README.md](stations/README.md) for
+how that feed is built. The rest of this file describes the verified supplement
+unless it says otherwise.
 
 ## Status
 
-The guide remains empty until channel-to-network identities are individually
+The supplement remains empty until channel-to-network identities are individually
 confirmed. It is a valid XMLTV document and a hosting test,
 **not yet a replacement EPG**. Keep the original online EPG in TiviMate.
 
@@ -421,8 +429,8 @@ identity, or redistribution permission; all previous publication gates remain.
 4. Only add that URL as an *additional* EPG source after useful programme data
    has been verified. Do not replace the current EPG with this empty feed.
 
-The repository is safe for public viewing: it contains code,
-the published initially empty guide, and blank event/mapping configurations. Never commit M3U
+The repository holds no credentials: it contains code, the two feeds described
+above, channel ID mappings, and blank supplement configurations. Never commit M3U
 playlists, Xtream credentials, API tokens, or URLs containing usernames or
 passwords.
 
