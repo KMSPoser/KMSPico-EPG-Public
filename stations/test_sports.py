@@ -22,6 +22,19 @@ class Events(unittest.TestCase):
         games['NFL']=[(101000,'Buffalo Bills at Chicago Bears',True)]
         self.assertEqual(catalog_assignments(data,games,100000,snapshot),{'other':[2]})
 
+    def test_catalog_warning(self):
+        from event_slots import catalog_warning
+        now=1000000
+        game=(now+3600,'Houston Texans at Philadelphia Eagles',False)
+        fresh={'as_of':now-3600,'nfl':{'NFL Event 01':['Eagles','Texans']}}
+        self.assertIsNone(catalog_warning({'NFL':[game]},now,fresh))
+        self.assertIn('lacks 1 of 1',catalog_warning({'NFL':[game]},now,{**fresh,'nfl':{'NFL Event 01':['Chiefs','Patriots']}}))
+        self.assertIn('expired',catalog_warning({'NFL':[game]},now,{**fresh,'as_of':now-73*3600}))
+        self.assertIn('unreadable',catalog_warning({'NFL':[game]},now,{}))
+        # No game to list, so an old mapping needs no attention.
+        for games in ({},{'NFL':[(game[0],game[1],True)]},{'NFL':[(now+HORIZON,game[1],False)]}):
+            self.assertIsNone(catalog_warning(games,now,{**fresh,'as_of':0}))
+
     def test_description_matchups(self):
         from sports import description_matchups
         source=(10000,19000,'Live: NHL Hockey','','The Mammoth host the Hurricanes.')

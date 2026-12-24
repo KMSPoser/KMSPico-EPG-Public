@@ -112,6 +112,29 @@ def checked_assignments(found, games, now):
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
         return {}
 
+def catalog_warning(games, now, snapshot=None):
+    """Explain why numbered NFL slots are idle. Never changes the listings."""
+    renew = 'Renew stations/catalog_slots.json (see stations/README.md).'
+    try:
+        if snapshot is None:
+            snapshot = json.loads((ROOT/'catalog_slots.json').read_bytes())
+        age = now - int(snapshot['as_of'])
+        upcoming = {tuple(sorted(side.split()[-1] for side in name.split(' at ')))
+                    for start, name, final in games.get('NFL', ())
+                    if not final and now-4*3600 <= start < now+HORIZON
+                    and len(name.split(' at ')) == 2}
+        if not upcoming:
+            return None
+        if not 0 <= age <= 72*3600:
+            return 'NFL slot mapping has expired. ' + renew
+        mapped = {tuple(sorted(pair)) for pair in snapshot['nfl'].values()}
+        missing = len(upcoming - mapped)
+        if missing:
+            return f'NFL slot mapping lacks {missing} of {len(upcoming)} upcoming games. ' + renew
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return 'NFL slot mapping is unreadable. ' + renew
+    return None
+
 def event_inputs(path, parse, now):
     """Fail closed on event inputs, without blocking regular station refresh."""
     try:

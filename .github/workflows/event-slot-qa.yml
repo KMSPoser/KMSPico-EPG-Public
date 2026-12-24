@@ -1,7 +1,7 @@
 name: Offline event slot QA
 on:
-  push:
-    branches: [fix/event-slot-evidence-20261213, fix/regional-sports-matchup-20261213, fix/event-window-integrity-20261214]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,3 +20,5 @@ jobs:
         run: |
           python3 -m compileall -q stations
           python3 -m unittest discover -s stations -p 'test_*.py' -v
+      - name: Test the verified supplement
+        run: python3 -m unittest discover -s tests
