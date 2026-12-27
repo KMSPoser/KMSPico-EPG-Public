@@ -1,5 +1,5 @@
 {
-  "as_of": 1797898084,
+  "as_of": 1798395459,
   "available": [
     "MLB Event 01",
     "MLB Event 02",
@@ -72,12 +72,40 @@
   ],
   "nfl": {
     "NFL Event 01": [
-      "Chiefs",
-      "Patriots"
+      "Buccaneers",
+      "Falcons"
     ],
     "NFL Event 02": [
-      "Chiefs",
+      "Browns",
+      "Ravens"
+    ],
+    "NFL Event 03": [
+      "Jets",
       "Patriots"
+    ],
+    "NFL Event 04": [
+      "Chargers",
+      "Dolphins"
+    ],
+    "NFL Event 05": [
+      "Cardinals",
+      "Saints"
+    ],
+    "NFL Event 06": [
+      "Panthers",
+      "Steelers"
+    ],
+    "NFL Event 07": [
+      "Raiders",
+      "Titans"
+    ],
+    "NFL Event 08": [
+      "49ers",
+      "Chiefs"
+    ],
+    "NFL Event 09": [
+      "Cowboys",
+      "Jaguars"
     ]
   }
 }
