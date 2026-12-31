@@ -2,6 +2,17 @@
 
 Read [README.md](README.md) and [stations/README.md](stations/README.md) first. Everything in this repository is public.
 
+## Short messages from the maintainer
+
+Before acting on any message, fetch `main`. If it moved since you last read it, reread this file and README.md. An open chat does not see new work by itself.
+
+| The maintainer says | Do this |
+|---|---|
+| **Continue** | Check the latest scheduled runs, then fix the first real problem. Merge when its checks pass. |
+| **Status** | Five plain lines or fewer: what works now, what is broken, what is next, what you need from the maintainer. Change nothing. |
+| **Audit** | Fix overlooked faults and future risks. Add nothing new. |
+| **Stop** | Reach a safe point, push your branch and say where it stands. |
+
 ## Cloud compute
 
 Use the maintainer's cloud services when a job is too heavy for GitHub Actions. The guide builds in under a minute, so most work here needs none.
