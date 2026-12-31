@@ -47,3 +47,14 @@ jobs:
           fi
           revision=$(git commit-tree "$tree" -m 'Publish current station times')
           git push --force-with-lease="refs/heads/timetable:$previous" origin "$revision:refs/heads/timetable"
+      - name: Tell the missed-run monitor
+        # Does nothing until the maintainer saves the link as a secret. Sends no data and can never fail the job.
+        if: always()
+        continue-on-error: true
+        env:
+          PING: ${{ secrets.HEALTHCHECK_URL }}
+          OK: ${{ job.status == 'success' }}
+        run: |
+          if [ -z "$PING" ]; then echo 'No monitor link saved.'; exit 0; fi
+          if [ "$OK" = true ]; then end=''; else end=/fail; fi
+          curl -fsS -m 10 --retry 3 -o /dev/null "${PING%/}$end"
